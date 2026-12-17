@@ -1,0 +1,90 @@
+spring:
+  application:
+    name: drive-rental
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/drive}
+    username: ${DB_USER:drive}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 16
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    username: ${RABBIT_USER:drive}
+    password: ${RABBIT_PASSWORD}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+  mvc:
+    problemdetails:
+      enabled: true
+server:
+  shutdown: graceful
+  tomcat:
+    connection-timeout: 5s
+    max-http-form-post-size: 32KB
+  error:
+    include-message: never
+    include-stacktrace: never
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+    export:
+      otlp:
+        enabled: ${OTEL_ENABLED:false}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_ENDPOINT:http://localhost:4318/v1/traces}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+      group:
+        readiness:
+          include: readinessState,db
+  health:
+    rabbit:
+      enabled: ${OUTBOX_ENABLED:false}
+app:
+  outbox:
+    enabled: ${OUTBOX_ENABLED:false}
+    delay: 1000
+  auth:
+    mode: ${AUTH_MODE:oidc}
+    issuer: ${AUTH_TOKEN_ISSUER:drive-rental}
+    secret: ${JWT_SECRET:}
+springdoc:
+  swagger-ui:
+    path: /docs
+    persist-authorization: false
+logging:
+  structured:
+    format:
+      console: ecs

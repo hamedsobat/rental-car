@@ -1,0 +1,103 @@
+name: drive-rental
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: drive
+      POSTGRES_USER: drive
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-drive-local-database}
+    ports:
+      - "127.0.0.1:${DB_PORT:-15432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U drive -d drive"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4.2-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: drive
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:-drive-local-broker}
+    ports:
+      - "127.0.0.1:${RABBIT_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build: .
+    environment:
+      AUTH_MODE: password
+      DB_URL: jdbc:postgresql://db:5432/drive
+      DB_USER: drive
+      DB_PASSWORD: ${DB_PASSWORD:-drive-local-database}
+      RABBIT_HOST: rabbitmq
+      RABBIT_USER: drive
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-drive-local-broker}
+      JWT_SECRET: ${JWT_SECRET:-local-signing-key-change-before-public-deployment-2026}
+      OUTBOX_ENABLED: "true"
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_ENDPOINT: ${OTEL_ENDPOINT:-http://localhost:4318/v1/traces}
+    ports:
+      - "127.0.0.1:${API_PORT:-8081}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 4s
+      start_period: 30s
+      retries: 20
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+
+  db-init:
+    image: postgres:17-alpine
+    user: postgres
+    environment:
+      PGHOST: db
+      PGDATABASE: drive
+      PGUSER: drive
+      PGPASSWORD: ${DB_PASSWORD:-drive-local-database}
+    volumes:
+      - ./docker/postgres/sample-data.sql:/seed/sample-data.sql:ro
+    command: ["psql", "--set=ON_ERROR_STOP=1", "--file=/seed/sample-data.sql"]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  rabbit-data:

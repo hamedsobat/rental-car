@@ -1,0 +1,9 @@
+spring:
+  rabbitmq:
+    password: unused
+
+app:
+  auth:
+    mode: password
+    issuer: drive-rental-tests
+    secret: test-only-signing-key-with-at-least-thirty-two-bytes
